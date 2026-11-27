@@ -1,0 +1,15 @@
+BEGIN:VCARD
+VERSION:4.0
+FN:Jane Example
+ORG:Gardens Inc
+TITLE:Writer
+EMAIL;PREF=1:jane@example.test
+EMAIL;TYPE=work:jw@work.test
+TEL:tel:+1-555-0100
+URL:https://mph.example/
+SOCIALPROFILE;TYPE=mastodon:https://example.social/@jane
+X-SOCIALPROFILE;TYPE=mastodon:https://example.social/@jane
+ADR:;;1 Main St;Portland;OR;97201;USA
+NOTE:line one\nline
+  two\, ok
+END:VCARD

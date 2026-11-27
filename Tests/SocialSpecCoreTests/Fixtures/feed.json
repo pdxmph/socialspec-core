@@ -1,0 +1,1 @@
+{"version":"https://jsonfeed.org/version/1.1","title":"Bob","home_page_url":"https://bob.test/","items":[{"id":"1","url":"https://bob.test/1","title":"JSON item","date_published":"2026-11-07T10:00:00Z","content_html":"<p>Body <b>text</b></p>"}]}

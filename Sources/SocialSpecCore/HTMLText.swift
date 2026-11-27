@@ -14,7 +14,8 @@ public enum HTMLText {
         }
     }
 
-    private static func attribute(_ name: String, in tag: String) -> String? {
+    /// The value of attribute `name` in one tag's text, or nil.
+    static func attribute(_ name: String, in tag: String) -> String? {
         let pattern = try! Regex(#"\s\#(name)\s*=\s*("([^"]*)"|'([^']*)')"#).ignoresCase()
         guard let m = tag.firstMatch(of: pattern) else { return nil }
         return (m.output[2].substring ?? m.output[3].substring).map(String.init)

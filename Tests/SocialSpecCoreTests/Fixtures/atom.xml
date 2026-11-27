@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom">
+  <title>Ann's Notes</title>
+  <link rel="self" href="https://ann.test/atom.xml"/>
+  <link rel="alternate" href="https://ann.test/"/>
+  <entry>
+    <title>Hello Atom</title>
+    <link rel="alternate" href="https://ann.test/hello"/>
+    <published>2026-11-08T10:00:00Z</published>
+    <summary>An &lt;em&gt;atom&lt;/em&gt; entry.</summary>
+  </entry>
+</feed>

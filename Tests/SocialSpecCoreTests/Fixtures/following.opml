@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<opml version="2.0">
+  <head><title>Jane's following</title></head>
+  <body>
+    <outline type="rss" text="Solo Blog" xmlUrl="https://solo.test/feed.xml" htmlUrl="https://solo.test/"/>
+    <outline text="Friends" title="Friends">
+      <outline type="rss" text="Ann" title="Ann's Notes" xmlUrl="https://ann.test/rss" htmlUrl="https://ann.test/"/>
+      <outline type="rss" text="" xmlUrl="https://bob.test/atom.xml"/>
+    </outline>
+  </body>
+</opml>
