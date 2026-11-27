@@ -46,8 +46,8 @@ public enum OPML {
     }
 
     private static func entry(_ o: Outline) -> OPMLEntry {
-        let feed = o.attrs["xmlUrl"].flatMap(URL.init(string:))
-        let site = (o.attrs["htmlUrl"] ?? o.attrs["url"]).flatMap(URL.init(string:))
+        let feed = SafeURL.filter(o.attrs["xmlUrl"].flatMap(URL.init(string:)))
+        let site = SafeURL.filter((o.attrs["htmlUrl"] ?? o.attrs["url"]).flatMap(URL.init(string:)))
             ?? feed.flatMap { f in
                 var c = URLComponents()
                 c.scheme = f.scheme

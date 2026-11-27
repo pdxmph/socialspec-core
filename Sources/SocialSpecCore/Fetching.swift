@@ -36,7 +36,16 @@ public struct URLSessionFetcher: Fetching {
     let maxBytes: Int
     let session: URLSession
 
-    public init(timeout: TimeInterval = 10, maxBytes: Int = 2_000_000, session: URLSession = .shared) {
+    /// No cache in memory or on disk, so nothing fetched outlives the request.
+    public static let defaultSession: URLSession = {
+        let config = URLSessionConfiguration.ephemeral
+        config.urlCache = nil
+        config.requestCachePolicy = .reloadIgnoringLocalCacheData
+        config.httpAdditionalHeaders = ["User-Agent": SocialSpecCore.userAgent]
+        return URLSession(configuration: config)
+    }()
+
+    public init(timeout: TimeInterval = 10, maxBytes: Int = 2_000_000, session: URLSession = URLSessionFetcher.defaultSession) {
         self.timeout = timeout
         self.maxBytes = maxBytes
         self.session = session
@@ -64,6 +73,7 @@ public struct URLSessionFetcher: Fetching {
             guard let http = response as? HTTPURLResponse else { return .failed(url) }
             if http.expectedContentLength > Int64(maxBytes) { return .failed(url) }
             var data = Data()
+            data.reserveCapacity(Int(min(max(http.expectedContentLength, 0), Int64(maxBytes))))
             for try await byte in bytes {
                 data.append(byte)
                 if data.count > maxBytes { return .failed(url) }

@@ -63,14 +63,14 @@ public extension ContactCard {
         }
         for p in all("EMAIL") {
             let preferred = p.params["PREF"] != nil || (p.params["TYPE"] ?? "").lowercased().contains("pref")
-            row(preferred ? "Email · preferred" : "Email", p.value, URL(string: "mailto:\(p.value)"))
+            row(preferred ? "Email · preferred" : "Email", p.value, SafeURL.filter(URL(string: "mailto:\(p.value)")))
         }
         for p in all("TEL") {
             let number = p.value.hasPrefix("tel:") ? String(p.value.dropFirst(4)) : p.value
             row("Phone", number, URL(string: "tel:\(number.filter { !$0.isWhitespace })"))
         }
         for p in all("URL") {
-            let url = URL(string: p.value)
+            let url = SafeURL.filter(URL(string: p.value))
             row("Website", url?.host()?.replacing(/^www\./, with: "") ?? p.value, url)
         }
         var seen = Set<String>()

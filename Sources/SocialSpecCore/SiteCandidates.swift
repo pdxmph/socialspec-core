@@ -34,7 +34,8 @@ public enum SiteCandidates {
               components.query == nil,
               components.path.trimmingCharacters(in: CharacterSet(charactersIn: "/")).isEmpty else { return nil }
         var origin = URLComponents()
-        origin.scheme = scheme
+        // App Transport Security blocks cleartext requests, so probe http sites over https.
+        origin.scheme = "https"
         origin.host = host
         origin.port = components.port
         return origin.url

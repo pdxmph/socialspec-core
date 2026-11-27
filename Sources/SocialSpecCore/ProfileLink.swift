@@ -33,7 +33,14 @@ public enum ProfileLink {
         for url in urls(in: trimmed) {
             if let ref = parse(url: url) { return ref }
         }
-        return nil
+        return handleInText(trimmed)
+    }
+
+    /// `@user@server` inside a sentence. The leading `@` is required here, so an email address isn't taken for a handle.
+    private static func handleInText(_ text: String) -> ProfileRef? {
+        let pattern = /(?:^|[\s(])@([A-Za-z0-9_.\-]+)@([A-Za-z0-9.\-]+\.[A-Za-z]{2,})(?=$|[\s),!?;:]|\.(?:\s|$))/
+        guard let m = text.firstMatch(of: pattern) else { return nil }
+        return ProfileRef(user: String(m.1), home: String(m.2), viewedOn: nil)
     }
 
     private static func parseHandle(_ text: String) -> ProfileRef? {
@@ -42,11 +49,19 @@ public enum ProfileLink {
         return ProfileRef(user: String(m.1), home: String(m.2), viewedOn: nil)
     }
 
+    /// Every http(s) URL in the text, including ones carried in the query of another app's link
+    /// (`ivory://open?url=https%3A%2F%2F…`).
     private static func urls(in text: String) -> [URL] {
-        guard let detector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue) else { return [] }
-        let range = NSRange(text.startIndex..., in: text)
-        return detector.matches(in: text, range: range).compactMap(\.url)
-            .filter { $0.scheme == "https" || $0.scheme == "http" }
+        var found: [URL] = []
+        if let whole = URL(string: text), whole.scheme != nil { found.append(whole) }
+        if let detector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue) {
+            found += detector.matches(in: text, range: NSRange(text.startIndex..., in: text)).compactMap(\.url)
+        }
+        return found.flatMap { url -> [URL] in
+            if url.scheme == "https" || url.scheme == "http" { return [url] }
+            let values = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.compactMap(\.value) ?? []
+            return values.compactMap(URL.init(string:)).filter { $0.scheme == "https" || $0.scheme == "http" }
+        }
     }
 
     private static func parse(url: URL) -> ProfileRef? {

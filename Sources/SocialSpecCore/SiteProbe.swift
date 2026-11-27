@@ -9,6 +9,10 @@ public struct SiteProbe: Sendable, Codable {
     public var following: String?
     public var contact: String?
     public var feedURL: URL?
+    /// At least one request failed at the network level (offline, timeout, too big), so this probe may be incomplete.
+    public var hadNetworkFailure = false
+    /// Every request failed at the network level: the site couldn't be reached at all.
+    public var unreachable = false
 
     public init(origin: URL, about: String? = nil, aboutURL: URL? = nil, following: String? = nil,
                 contact: String? = nil, feedURL: URL? = nil) {
@@ -31,7 +35,7 @@ public enum Prober {
         async let about = fetcher.get(url("/.well-known/about.md"))
         async let following = fetcher.get(url("/.well-known/following.opml"))
         async let contact = fetcher.get(url("/.well-known/contact.vcf"))
-        async let feed = findFeed(base: base, using: fetcher)
+        async let feed = findFeedDetailed(base: base, using: fetcher)
 
         var probe = SiteProbe(origin: origin)
         let a = await about
@@ -43,16 +47,32 @@ public enum Prober {
         if f.status == 200, let text = f.text, Sniff.isOPML(text) { probe.following = text }
         let c = await contact
         if c.status == 200, let text = c.text, Sniff.isVCard(text) { probe.contact = text }
-        probe.feedURL = await feed
+        let (feedURL, feedStatuses) = await feed
+        probe.feedURL = feedURL
+        let statuses = [a.status, f.status, c.status] + feedStatuses
+        probe.hadNetworkFailure = statuses.contains(0)
+        probe.unreachable = statuses.allSatisfy { $0 == 0 }
         return probe
     }
 
     static func findFeed(base: String, using fetcher: Fetching) async -> URL? {
-        for path in ["/feed.xml", "/feed.json"] {
-            let r = await fetcher.get(URL(string: base + path)!)
-            if r.status == 200, let text = r.text, Sniff.feedKind(text) != nil { return r.finalURL }
+        await findFeedDetailed(base: base, using: fetcher).url
+    }
+
+    /// Tries /feed.xml, /feed.json and the homepage's alternate link at the same time, preferring them in that order.
+    static func findFeedDetailed(base: String, using fetcher: Fetching) async -> (url: URL?, statuses: [Int]) {
+        async let xml = fetcher.get(URL(string: base + "/feed.xml")!)
+        async let json = fetcher.get(URL(string: base + "/feed.json")!)
+        async let homePage = fetcher.get(URL(string: base + "/")!)
+        let results = await [xml, json, homePage]
+        let statuses = results.map(\.status)
+        for r in results.prefix(2) where r.status == 200 {
+            if let text = r.text, Sniff.feedKind(text) != nil { return (r.finalURL, statuses) }
         }
-        let home = await fetcher.get(URL(string: base + "/")!)
+        return (alternateLink(in: results[2]), statuses)
+    }
+
+    private static func alternateLink(in home: FetchResult) -> URL? {
         guard home.status == 200, let html = home.text else { return nil }
         for tag in html.matches(of: /<link\s[^>]*>/.ignoresCase()).map({ String($0.output) }) {
             guard let rel = HTMLText.attribute("rel", in: tag), rel.lowercased().split(separator: " ").contains("alternate"),

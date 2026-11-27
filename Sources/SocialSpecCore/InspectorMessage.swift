@@ -16,6 +16,7 @@ public extension ProfileOutcome {
         switch self {
         case .found: nil
         case .accountNotFound: "Couldn't find that account on \(ref.home)."
+        case .unreachable(let host): "Couldn't reach \(host). Check your connection and try again."
         case .noSites: "This profile doesn't link to a website."
         case .nothing(let checked): "No SocialSpec files or feed on \(checked.compactMap { $0.host() }.joined(separator: ", "))."
         }

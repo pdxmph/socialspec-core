@@ -32,6 +32,8 @@ public enum ProfileOutcome: Sendable {
     /// The profile doesn't link to any site root.
     case noSites
     case accountNotFound
+    /// The account's server, or every linked site, couldn't be reached.
+    case unreachable(host: String)
 }
 
 /// Keeps each site's probe for `ttl` seconds, in memory.
@@ -48,7 +50,8 @@ public actor ProbeCache {
     public func probe(_ origin: URL, using fetcher: Fetching) async -> SiteProbe {
         if let hit = entries[origin], now().timeIntervalSince(hit.at) < ttl { return hit.probe }
         let probe = await Prober.probe(origin, using: fetcher)
-        entries[origin] = (now(), probe)
+        // A probe with a network failure may be missing files; don't remember it.
+        if !probe.hadNetworkFailure { entries[origin] = (now(), probe) }
         return probe
     }
 }
@@ -63,7 +66,12 @@ public struct ProfileLoader: Sendable {
     }
 
     public func load(_ ref: ProfileRef) async -> ProfileOutcome {
-        guard let lookup = await AccountLookup.lookup(ref, using: fetcher) else { return .accountNotFound }
+        let lookup: LookupResult
+        switch await AccountLookup.resolve(ref, using: fetcher) {
+        case .success(let result): lookup = result
+        case .failure(.unreachable): return .unreachable(host: ref.home)
+        case .failure(.notFound): return .accountNotFound
+        }
         let candidates = SiteCandidates.from(lookup.account)
         guard !candidates.isEmpty else { return .noSites }
 
@@ -76,18 +84,37 @@ public struct ProfileLoader: Sendable {
             return out.compactMap { $0 }
         }
         let pick = probes.firstIndex(where: \.hasWellKnown) ?? probes.firstIndex { $0.feedURL != nil }
-        guard let pick else { return .nothing(checked: candidates.map(\.origin)) }
+        guard let pick else {
+            if probes.allSatisfy(\.unreachable), let host = candidates.first?.origin.host() {
+                return .unreachable(host: host)
+            }
+            return .nothing(checked: candidates.map(\.origin))
+        }
 
         let site = probes[pick]
         let trust: Trust
         if candidates[pick].verified {
             trust = .verified(by: lookup.checkedBy)
-        } else if let contact = site.contact?.lowercased(),
-                  [lookup.account.url, "@\(ref.acct)"].contains(where: { contact.contains($0.lowercased()) }) {
+        } else if let contact = site.contact, Self.contact(contact, namesAccount: lookup.account, ref: ref) {
             trust = .backlink
         } else {
             trust = .unverified
         }
         return .found(SocialProfile(account: lookup.account, site: site, trust: trust))
+    }
+
+    /// True when one of the card's URL, social profile or IM values is exactly this account.
+    static func contact(_ vcard: String, namesAccount account: Account, ref: ProfileRef) -> Bool {
+        func normal(_ s: String) -> String {
+            var t = s.trimmingCharacters(in: .whitespaces).lowercased()
+            for prefix in ["acct:", "impp:", "xmpp:"] where t.hasPrefix(prefix) { t = String(t.dropFirst(prefix.count)) }
+            while t.hasSuffix("/") { t.removeLast() }
+            if t.hasPrefix("@") { t.removeFirst() }
+            return t
+        }
+        let wanted: Set<String> = [normal(account.url), normal(ref.acct)]
+        return VCard.parse(vcard)
+            .filter { ["URL", "SOCIALPROFILE", "X-SOCIALPROFILE", "IMPP"].contains($0.name) }
+            .contains { wanted.contains(normal($0.value)) }
     }
 }

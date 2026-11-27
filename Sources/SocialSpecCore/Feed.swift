@@ -35,7 +35,7 @@ public enum FeedParser {
     static func finish(_ raw: [Raw], title: String?, home: String?, baseURL: URL, maxItems: Int) -> Feed {
         func abs(_ s: String?) -> URL? {
             guard let s = s?.trimmingCharacters(in: .whitespacesAndNewlines), !s.isEmpty else { return nil }
-            return URL(string: s, relativeTo: baseURL)?.absoluteURL
+            return SafeURL.filter(URL(string: s, relativeTo: baseURL)?.absoluteURL)
         }
         let items = raw.prefix(maxItems).map { r -> FeedItem in
             let summary = r.summaryHTML.map { HTMLText.plain($0) }.flatMap { $0.isEmpty ? nil : $0 }
