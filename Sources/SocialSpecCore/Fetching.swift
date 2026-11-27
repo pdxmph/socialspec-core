@@ -52,17 +52,7 @@ public struct URLSessionFetcher: Fetching {
     }
 
     public func get(_ url: URL) async -> FetchResult {
-        let deadline = timeout
-        return await withTaskGroup(of: FetchResult?.self) { group in
-            group.addTask { await fetch(url) }
-            group.addTask {
-                try? await Task.sleep(for: .seconds(deadline))
-                return nil
-            }
-            let first = await group.next() ?? nil
-            group.cancelAll()
-            return first ?? .failed(url)
-        }
+        await Deadline.run(.seconds(timeout)) { await fetch(url) } ?? .failed(url)
     }
 
     private func fetch(_ url: URL) async -> FetchResult {

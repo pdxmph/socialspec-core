@@ -34,6 +34,28 @@ public enum ProfileOutcome: Sendable {
     case accountNotFound
     /// The account's server, or every linked site, couldn't be reached.
     case unreachable(host: String)
+    /// The whole load ran past its time limit while waiting on these servers.
+    case timedOut(waitingOn: String)
+}
+
+/// What a load is doing, for the line under the spinner.
+public enum LoadStep: Equatable, Sendable {
+    case lookingUp(host: String)
+    case checkingSites(hosts: [String])
+
+    public var line: String {
+        switch self {
+        case .lookingUp(let host): "Looking up the account on \(host)…"
+        case .checkingSites(let hosts): "Checking \(hosts.joined(separator: ", "))…"
+        }
+    }
+
+    var hosts: String {
+        switch self {
+        case .lookingUp(let host): host
+        case .checkingSites(let hosts): hosts.joined(separator: ", ")
+        }
+    }
 }
 
 /// Keeps each site's probe for `ttl` seconds, in memory.
@@ -65,7 +87,21 @@ public struct ProfileLoader: Sendable {
         self.cache = cache
     }
 
-    public func load(_ ref: ProfileRef) async -> ProfileOutcome {
+    /// Looks the profile up and probes its sites, giving up after `limit`.
+    public func load(_ ref: ProfileRef, within limit: Duration = .seconds(25),
+                     progress: @escaping @Sendable (LoadStep) -> Void = { _ in }) async -> ProfileOutcome {
+        let last = LastStep(.lookingUp(host: ref.home))
+        let outcome = await Deadline.run(limit) {
+            await run(ref) { step in
+                last.set(step)
+                progress(step)
+            }
+        }
+        return outcome ?? .timedOut(waitingOn: last.get().hosts)
+    }
+
+    private func run(_ ref: ProfileRef, progress: @Sendable (LoadStep) -> Void) async -> ProfileOutcome {
+        progress(.lookingUp(host: ref.home))
         let lookup: LookupResult
         switch await AccountLookup.resolve(ref, using: fetcher) {
         case .success(let result): lookup = result
@@ -74,6 +110,7 @@ public struct ProfileLoader: Sendable {
         }
         let candidates = SiteCandidates.from(lookup.account)
         guard !candidates.isEmpty else { return .noSites }
+        progress(.checkingSites(hosts: candidates.compactMap { $0.origin.host() }))
 
         let probes = await withTaskGroup(of: (Int, SiteProbe).self) { group in
             for (i, c) in candidates.enumerated() {
@@ -117,4 +154,12 @@ public struct ProfileLoader: Sendable {
             .filter { ["URL", "SOCIALPROFILE", "X-SOCIALPROFILE", "IMPP"].contains($0.name) }
             .contains { wanted.contains(normal($0.value)) }
     }
+}
+
+private final class LastStep: @unchecked Sendable {
+    private let lock = NSLock()
+    private var step: LoadStep
+    init(_ step: LoadStep) { self.step = step }
+    func set(_ s: LoadStep) { lock.withLock { step = s } }
+    func get() -> LoadStep { lock.withLock { step } }
 }
