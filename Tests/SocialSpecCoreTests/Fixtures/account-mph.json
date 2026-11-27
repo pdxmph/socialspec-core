@@ -1,0 +1,12 @@
+{
+  "id": "109",
+  "username": "jane",
+  "acct": "jane",
+  "display_name": "Jane Example",
+  "url": "https://example.social/@jane",
+  "note": "<p>Writer. Hi <span class=\"h-card\"><a href=\"https://hachyderm.io/@a\" class=\"u-url mention\">@<span>a</span></a></span> <a href=\"https://hachyderm.io/tags/x\" class=\"mention hashtag\" rel=\"tag\">#<span>x</span></a> I blog at <a href=\"https://blog.example/\" rel=\"nofollow noopener\" target=\"_blank\"><span class=\"invisible\">https://</span><span class=\"\">blog.example/</span></a></p>",
+  "fields": [
+    {"name": "Site", "value": "<a href=\"https://mph.example/\" target=\"_blank\" rel=\"nofollow noopener me\" translate=\"no\"><span class=\"invisible\">https://</span><span class=\"\">mph.example/</span></a>", "verified_at": "2026-10-01T12:34:56.789Z"},
+    {"name": "Code", "value": "<a href=\"https://github.com/mph\" target=\"_blank\" rel=\"nofollow noopener me\" translate=\"no\">github.com/mph</a>", "verified_at": null}
+  ]
+}
