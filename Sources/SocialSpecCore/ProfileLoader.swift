@@ -109,8 +109,11 @@ public struct ProfileLoader: Sendable {
         case .failure(.notFound): return .accountNotFound
         }
         let candidates = SiteCandidates.from(lookup.account)
-        guard !candidates.isEmpty else { return .noSites }
-        progress(.checkingSites(hosts: candidates.compactMap { $0.origin.host() }))
+        let pages = SiteCandidates.pages(from: lookup.account)
+        guard !candidates.isEmpty || !pages.isEmpty else { return .noSites }
+        if !candidates.isEmpty {
+            progress(.checkingSites(hosts: candidates.compactMap { $0.origin.host() }))
+        }
 
         let probes = await withTaskGroup(of: (Int, SiteProbe).self) { group in
             for (i, c) in candidates.enumerated() {
@@ -122,9 +125,13 @@ public struct ProfileLoader: Sendable {
         }
         let pick = probes.firstIndex(where: \.hasWellKnown) ?? probes.firstIndex { $0.feedURL != nil }
         guard let pick else {
-            if probes.allSatisfy(\.unreachable), let host = candidates.first?.origin.host() {
+            if let found = await searchFurther(lookup, candidates: candidates, probes: probes, pages: pages, progress: progress) {
+                return .found(found)
+            }
+            if !probes.isEmpty, probes.allSatisfy(\.unreachable), let host = candidates.first?.origin.host() {
                 return .unreachable(host: host)
             }
+            if candidates.isEmpty { return .noSites }
             return .nothing(checked: candidates.map(\.origin))
         }
 
@@ -138,6 +145,28 @@ public struct ProfileLoader: Sendable {
             trust = .unverified
         }
         return .found(SocialProfile(account: lookup.account, site: site, trust: trust))
+    }
+
+    /// No site root had SocialSpec files or a feed: look for a feed through the homepages' blog links and
+    /// the profile's links to pages.
+    private func searchFurther(_ lookup: LookupResult, candidates: [SiteCandidate], probes: [SiteProbe],
+                               pages: [PageLink], progress: @Sendable (LoadStep) -> Void) async -> SocialProfile? {
+        var links: [PageLink] = []
+        for (c, probe) in zip(candidates, probes) {
+            links += probe.blogPages.map { PageLink(url: $0, verified: c.verified) }
+        }
+        links += pages
+        links = Array((links.filter(\.verified) + links.filter { !$0.verified }).prefix(6))
+        guard !links.isEmpty else { return nil }
+        var hosts: [String] = []
+        for host in links.compactMap({ $0.url.host() }) where !hosts.contains(host) { hosts.append(host) }
+        progress(.checkingSites(hosts: hosts))
+        guard let (page, feed) = await FeedSearch.find(links, using: fetcher),
+              let origin = SiteCandidates.origin(of: page.url) else { return nil }
+        // A blog link from a site's own homepage is that site's; show the site the profile named.
+        let site = candidates.first { SiteCandidates.sameSite($0.origin, page.url) }?.origin ?? origin
+        return SocialProfile(account: lookup.account, site: SiteProbe(origin: site, feedURL: feed),
+                             trust: page.verified ? .verified(by: lookup.checkedBy) : .unverified)
     }
 
     /// True when one of the card's URL, social profile or IM values is exactly this account.
