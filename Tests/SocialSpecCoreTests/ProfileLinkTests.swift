@@ -36,8 +36,19 @@ import Testing
         #expect(ProfileLink.parse("https://Hachyderm.IO/@mph")?.home == "hachyderm.io")
     }
 
-    @Test func statusLinkIsNotAProfile() {
-        #expect(ProfileLink.parse("https://hachyderm.io/@mph/113456789") == nil)
+    @Test func postLinkGivesItsAuthor() {
+        #expect(ProfileLink.parse("https://hachyderm.io/@mph/113456789")
+                == ProfileRef(user: "mph", home: "hachyderm.io", viewedOn: nil))
+    }
+
+    @Test func remotePostLinkGivesItsAuthorOnTheirOwnServer() {
+        #expect(ProfileLink.parse("https://mastodon.social/@mph@hachyderm.io/113456789")
+                == ProfileRef(user: "mph", home: "hachyderm.io", viewedOn: "mastodon.social"))
+    }
+
+    @Test func activityPubPostLinkGivesItsAuthor() {
+        #expect(ProfileLink.parse("https://hachyderm.io/users/mph/statuses/113456789")
+                == ProfileRef(user: "mph", home: "hachyderm.io", viewedOn: nil))
     }
 
     @Test func notAProfile() {

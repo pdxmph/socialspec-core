@@ -70,9 +70,8 @@ public enum ProfileLink {
         guard let first = parts.first else { return nil }
 
         if first.hasPrefix("@") {
+            // A post (/@user/<digits>) or any page under a profile: its author.
             let name = first.dropFirst()
-            // A status: /@user/<digits>.
-            if parts.count > 1, parts[1].allSatisfy(\.isNumber) { return nil }
             let pieces = name.split(separator: "@", omittingEmptySubsequences: false)
             switch pieces.count {
             case 1 where !pieces[0].isEmpty:
@@ -83,7 +82,8 @@ public enum ProfileLink {
                 return nil
             }
         }
-        if first == "users", parts.count == 2, !parts[1].isEmpty {
+        // /users/<user>, and a post's ActivityPub id, /users/<user>/statuses/<digits>.
+        if first == "users", parts.count == 2 || (parts.count == 4 && parts[2] == "statuses"), !parts[1].isEmpty {
             return ProfileRef(user: parts[1], home: host, viewedOn: nil)
         }
         return nil
