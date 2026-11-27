@@ -54,7 +54,7 @@ public actor ProbeCache {
 }
 
 public struct ProfileLoader: Sendable {
-    let fetcher: Fetching
+    public let fetcher: Fetching
     let cache: ProbeCache
 
     public init(fetcher: Fetching, cache: ProbeCache) {

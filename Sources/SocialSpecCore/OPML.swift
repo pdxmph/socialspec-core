@@ -12,6 +12,11 @@ public struct OPMLGroup: Sendable, Identifiable {
     /// The folder's title; nil for entries at the top level.
     public let heading: String?
     public let entries: [OPMLEntry]
+
+    public init(heading: String?, entries: [OPMLEntry]) {
+        self.heading = heading
+        self.entries = entries
+    }
 }
 
 public struct OPMLDocument: Sendable {

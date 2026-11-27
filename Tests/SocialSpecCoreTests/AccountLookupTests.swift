@@ -40,4 +40,10 @@ import Testing
         let stub = StubFetcher(["https://example.social/api/v1/accounts/lookup?acct=jane": StubResponse(body: "<html>hi</html>", contentType: "text/html")])
         #expect(await AccountLookup.lookup(ProfileRef(user: "jane", home: "example.social", viewedOn: nil), using: stub) == nil)
     }
+
+    @Test func verifiedAtWithNumericOffset() throws {
+        let json = #"{"url":"u","acct":"a","display_name":"","note":"","fields":[{"name":"blog","value":"x","verified_at":"2026-11-12T06:23:27.615+00:00"}]}"#
+        let a = try Account.decoder.decode(Account.self, from: Data(json.utf8))
+        #expect(a.fields[0].verifiedAt != nil)
+    }
 }
