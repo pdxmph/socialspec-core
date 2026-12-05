@@ -95,8 +95,19 @@ public enum FeedParser {
         let title: String?
         let homePageUrl: String?
         let items: [Item]?
+        /// Accepts a string, integer or double; anything else becomes nil.
+        struct LenientID: Decodable {
+            let value: String?
+            init(from decoder: Decoder) throws {
+                let c = try decoder.singleValueContainer()
+                if let s = try? c.decode(String.self) { value = s }
+                else if let i = try? c.decode(Int64.self) { value = String(i) }
+                else if let d = try? c.decode(Double.self) { value = String(d) }
+                else { value = nil }
+            }
+        }
         struct Item: Decodable {
-            let id: String?
+            let id: LenientID?
             let url: String?
             let externalUrl: String?
             let title: String?
@@ -115,7 +126,7 @@ public enum FeedParser {
         let raw = (j.items ?? []).map {
             Raw(title: $0.title, url: $0.url ?? $0.externalUrl, date: $0.datePublished ?? $0.dateModified,
                 summaryHTML: $0.summary ?? $0.contentText ?? $0.contentHtml,
-                id: $0.id, contentHTML: $0.contentHtml ?? $0.contentText.flatMap(paragraphs))
+                id: $0.id?.value, contentHTML: $0.contentHtml ?? $0.contentText.flatMap(paragraphs))
         }
         return finish(raw, title: j.title, home: j.homePageUrl, baseURL: baseURL, maxItems: maxItems)
     }

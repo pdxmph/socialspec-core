@@ -108,4 +108,15 @@ import Testing
         let feed = try #require(FeedParser.parse(fixture("atom-xhtml.xml"), baseURL: URL(string: "https://x.test/atom")!))
         #expect(feed.items[0].id == "urn:entry:1")
     }
+
+    @Test func jsonIdsDecodeLeniently() throws {
+        func ids(_ id: String) throws -> String {
+            let json = "{\"version\":\"https://jsonfeed.org/version/1.1\",\"items\":[{\"id\":\(id),\"url\":\"https://j.test/1\"}]}"
+            let feed = try #require(FeedParser.parse(json, baseURL: URL(string: "https://j.test/feed.json")!))
+            return feed.items[0].id
+        }
+        #expect(try ids("42") == "42")
+        #expect(try ids("null") == "https://j.test/1")
+        #expect(try ids("{\"x\":1}") == "https://j.test/1")
+    }
 }
