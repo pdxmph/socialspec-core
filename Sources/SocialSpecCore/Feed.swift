@@ -1,13 +1,18 @@
 import Foundation
+import CryptoKit
 
 public struct FeedItem: Sendable, Identifiable {
-    public let id = UUID()
+    /// Stable across parses of the same feed text: the feed's own id, else the item's URL, else a hash of title and date.
+    public let id: String
     /// Nil when the feed gave none, or when it was only the opening words of the summary (microblog posts).
     public let title: String?
     public let url: URL?
     public let date: Date?
     /// Plain text, at most 280 characters.
     public let summary: String?
+    /// The item's full HTML (RSS `content:encoded` else `description`; Atom `content` else `summary`;
+    /// JSON `content_html` else `content_text` as paragraphs). Untrusted markup.
+    public let contentHTML: String?
 }
 
 public struct Feed: Sendable {
@@ -30,6 +35,22 @@ public enum FeedParser {
         var url: String?
         var date: String?
         var summaryHTML: String?
+        var id: String?
+        var contentHTML: String?
+    }
+
+    static func paragraphs(_ text: String) -> String? {
+        let blocks = text.replacing(/\r\n?/, with: "\n").components(separatedBy: "\n\n")
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
+        if blocks.isEmpty { return nil }
+        return blocks.map { b in
+            let e = b.replacing("&", with: "&amp;").replacing("<", with: "&lt;").replacing(">", with: "&gt;")
+            return "<p>" + e.replacing("\n", with: "<br>") + "</p>"
+        }.joined()
+    }
+
+    static func sha256Hex(_ s: String) -> String {
+        SHA256.hash(data: Data(s.utf8)).map { String(format: "%02x", $0) }.joined()
     }
 
     static func finish(_ raw: [Raw], title: String?, home: String?, baseURL: URL, maxItems: Int) -> Feed {
@@ -45,7 +66,12 @@ public enum FeedParser {
                 let stem = t.replacing(/(…|\.\.\.)\s*$/, with: "").trimmingCharacters(in: .whitespaces)
                 if !stem.isEmpty, summary.hasPrefix(stem) { title = nil }
             }
-            return FeedItem(title: title, url: abs(r.url), date: r.date.flatMap(parseDate), summary: summary)
+            let url = abs(r.url)
+            let explicit = r.id?.trimmingCharacters(in: .whitespacesAndNewlines)
+            let id = explicit.flatMap { $0.isEmpty ? nil : $0 } ?? url?.absoluteString
+                ?? "sha256:" + sha256Hex((r.title ?? "") + "\n" + (r.date ?? ""))
+            let html = r.contentHTML.flatMap { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : $0 }
+            return FeedItem(id: id, title: title, url: url, date: r.date.flatMap(parseDate), summary: summary, contentHTML: html)
         }
         return Feed(title: title?.trimmingCharacters(in: .whitespacesAndNewlines), home: abs(home), items: Array(items))
     }
@@ -70,6 +96,7 @@ public enum FeedParser {
         let homePageUrl: String?
         let items: [Item]?
         struct Item: Decodable {
+            let id: String?
             let url: String?
             let externalUrl: String?
             let title: String?
@@ -87,7 +114,8 @@ public enum FeedParser {
         guard let j = try? decoder.decode(JSONFeed.self, from: Data(text.utf8)) else { return nil }
         let raw = (j.items ?? []).map {
             Raw(title: $0.title, url: $0.url ?? $0.externalUrl, date: $0.datePublished ?? $0.dateModified,
-                summaryHTML: $0.summary ?? $0.contentText ?? $0.contentHtml)
+                summaryHTML: $0.summary ?? $0.contentText ?? $0.contentHtml,
+                id: $0.id, contentHTML: $0.contentHtml ?? $0.contentText.flatMap(paragraphs))
         }
         return finish(raw, title: j.title, home: j.homePageUrl, baseURL: baseURL, maxItems: maxItems)
     }
@@ -102,7 +130,8 @@ public enum FeedParser {
         guard parser.parse() else { return nil }
         let raw = d.entries.map { e in
             Raw(title: e.title, url: d.isAtom ? pickAtomLink(e.links) : (e.link ?? e.guid), date: e.published ?? e.updated ?? e.dcDate,
-                summaryHTML: e.summary ?? e.content)
+                summaryHTML: e.summary ?? e.content,
+                id: e.guid, contentHTML: e.content ?? e.summary)
         }
         let home = d.isAtom ? pickAtomLink(d.feedLinks) : d.channelLink
         return finish(raw, title: d.feedTitle, home: home, baseURL: baseURL, maxItems: maxItems)
@@ -126,11 +155,23 @@ public enum FeedParser {
         private var current: Entry?
         private var path: [String] = []
         private var buffer = ""
+        private var xhtml: (depth: Int, html: String)?
 
         func parser(_ parser: XMLParser, didStartElement name: String, namespaceURI: String?,
                     qualifiedName: String?, attributes: [String: String] = [:]) {
             if path.isEmpty, name == "feed" { isAtom = true }
+            if xhtml != nil {
+                path.append(name)
+                let attrs = attributes.sorted { $0.key < $1.key }
+                    .map { " \($0.key)=\"\(Self.escape($0.value))\"" }.joined()
+                xhtml!.html += "<\(qualifiedName ?? name)\(attrs)>"
+                return
+            }
             path.append(name)
+            if current != nil, name == "content", attributes["type"] == "xhtml", path.count >= 2, path[path.count - 2] == "entry" {
+                xhtml = (path.count, "")
+                return
+            }
             buffer = ""
             if name == "item" || name == "entry" { current = Entry() }
             if isAtom, name == "link", let href = attributes["href"] {
@@ -139,13 +180,34 @@ public enum FeedParser {
             }
         }
 
-        func parser(_ parser: XMLParser, foundCharacters string: String) { buffer += string }
-        func parser(_ parser: XMLParser, foundCDATA data: Data) { buffer += String(data: data, encoding: .utf8) ?? "" }
+        static func escape(_ s: String) -> String {
+            s.replacing("&", with: "&amp;").replacing("<", with: "&lt;").replacing(">", with: "&gt;").replacing("\"", with: "&quot;")
+        }
+
+        func parser(_ parser: XMLParser, foundCharacters string: String) {
+            if xhtml != nil { xhtml!.html += Self.escape(string) } else { buffer += string }
+        }
+        func parser(_ parser: XMLParser, foundCDATA data: Data) {
+            let t = String(data: data, encoding: .utf8) ?? ""
+            if xhtml != nil { xhtml!.html += Self.escape(t) } else { buffer += t }
+        }
 
         func parser(_ parser: XMLParser, didEndElement name: String, namespaceURI: String?, qualifiedName: String?) {
             let text = buffer
             buffer = ""
             defer { path.removeLast() }
+            if let x = xhtml {
+                if path.count > x.depth {
+                    xhtml!.html += "</\(qualifiedName ?? name)>"
+                } else {
+                    // End of the content element: unwrap the outer div.
+                    var html = x.html.trimmingCharacters(in: .whitespacesAndNewlines)
+                    if let m = html.wholeMatch(of: /(?s)<div\b[^>]*>(.*)<\/div>/) { html = String(m.1) }
+                    current?.content = html.trimmingCharacters(in: .whitespacesAndNewlines)
+                    xhtml = nil
+                }
+                return
+            }
             if name == "item" || name == "entry" {
                 if let current { entries.append(current) }
                 current = nil
@@ -157,7 +219,7 @@ public enum FeedParser {
                 switch (name, namespaceURI ?? "") {
                 case ("title", _): current!.title = text
                 case ("link", _) where !isAtom: current!.link = text
-                case ("guid", _): current!.guid = text
+                case ("guid", _), ("id", _): current!.guid = text
                 case ("pubDate", _), ("published", _): current!.published = text
                 case ("updated", _): current!.updated = text
                 case ("date", _): current!.dcDate = text

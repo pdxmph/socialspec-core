@@ -66,4 +66,46 @@ import Testing
         #expect(FeedParser.parse("<rss><channel><item><title>T", baseURL: base) == nil)
         #expect(FeedParser.parse("{\"version\": \"https://jsonfeed.org/version/1\", \"items\": [", baseURL: base) == nil)
     }
+
+    @Test func rssContentEncodedWins() throws {
+        let xml = """
+        <rss xmlns:content="http://purl.org/rss/1.0/modules/content/"><channel><item><title>T</title><link>https://x.test/1</link>\
+        <description>short</description><content:encoded><![CDATA[<p>Full <em>markup</em></p>]]></content:encoded></item></channel></rss>
+        """
+        let feed = try #require(FeedParser.parse(xml, baseURL: base))
+        #expect(feed.items[0].contentHTML == "<p>Full <em>markup</em></p>")
+        #expect(feed.items[0].summary == "short")
+        // description alone is used when there is no content:encoded
+        let rss = try #require(FeedParser.parse(fixture("rss.xml"), baseURL: base))
+        #expect(rss.items[0].contentHTML == "<p>Peas &amp; beans.</p>")
+    }
+
+    @Test func atomXhtmlContent() throws {
+        let feed = try #require(FeedParser.parse(fixture("atom-xhtml.xml"), baseURL: URL(string: "https://x.test/atom")!))
+        #expect(feed.items[0].contentHTML == "<p>Hello <b>there</b> &amp; welcome.</p>")
+        #expect(feed.items[0].summary == "Hello there & welcome.")
+    }
+
+    @Test func jsonTextOnlyBecomesParagraphs() throws {
+        let feed = try #require(FeedParser.parse(fixture("feed-text-only.json"), baseURL: URL(string: "https://t.test/feed.json")!))
+        #expect(feed.items[0].contentHTML == "<p>a &amp; b</p><p>c</p>")
+        let html = try #require(FeedParser.parse(fixture("feed.json"), baseURL: URL(string: "https://bob.test/feed.json")!))
+        #expect(html.items[0].contentHTML == "<p>Body <b>text</b></p>")
+        #expect(html.items[0].id == "1")
+    }
+
+    @Test func idsStableWithoutGuid() throws {
+        let a = try #require(FeedParser.parse(fixture("rss-noguid.xml"), baseURL: URL(string: "https://n.test/feed")!))
+        let b = try #require(FeedParser.parse(fixture("rss-noguid.xml"), baseURL: URL(string: "https://n.test/feed")!))
+        #expect(a.items.map(\.id) == b.items.map(\.id))
+        #expect(a.items[0].id == "https://n.test/a")
+        #expect(a.items[1].id.hasPrefix("sha256:"))
+        #expect(a.items[1].id.count == "sha256:".count + 64)
+        #expect(a.items[0].id != a.items[1].id)
+    }
+
+    @Test func atomIdUsed() throws {
+        let feed = try #require(FeedParser.parse(fixture("atom-xhtml.xml"), baseURL: URL(string: "https://x.test/atom")!))
+        #expect(feed.items[0].id == "urn:entry:1")
+    }
 }

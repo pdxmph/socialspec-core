@@ -1,0 +1,13 @@
+<?xml version="1.0"?>
+<feed xmlns="http://www.w3.org/2005/Atom">
+  <title>Xhtml Notes</title>
+  <id>urn:feed:xhtml</id>
+  <link rel="alternate" href="https://x.test/"/>
+  <entry>
+    <title>Marked up</title>
+    <id>urn:entry:1</id>
+    <link rel="alternate" href="https://x.test/1"/>
+    <updated>2026-11-09T08:00:00Z</updated>
+    <content type="xhtml"><div xmlns="http://www.w3.org/1999/xhtml"><p>Hello <b>there</b> &amp; welcome.</p></div></content>
+  </entry>
+</feed>
