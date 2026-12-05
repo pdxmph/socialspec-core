@@ -11,6 +11,13 @@ import Testing
         #expect(StubURLProtocol.headers(for: "https://ua.test/x")?["User-Agent"] == SocialSpecCore.userAgent)
     }
 
+    @Test func callerUserAgentIsIgnored() async {
+        StubURLProtocol.set("https://ua2.test/x", .response(status: 200, headers: [:], body: Data("ok".utf8)))
+        let app = URLSessionFetcher(userAgent: "SocialReader/1.0 (+https://socialspec.org)", session: StubURLProtocol.session())
+        _ = await app.get(URL(string: "https://ua2.test/x")!, headers: ["User-Agent": "Evil/1"])
+        #expect(StubURLProtocol.headers(for: "https://ua2.test/x")?["User-Agent"] == "SocialReader/1.0 (+https://socialspec.org)")
+    }
+
     @Test func capsBodyAtTwoMegabytes() async {
         StubURLProtocol.set("https://big.test/x", .response(status: 200, headers: [:], body: Data(count: 2_000_001)))
         let r = await fetcher.get(URL(string: "https://big.test/x")!)

@@ -166,7 +166,8 @@ public enum FeedParser {
         private var current: Entry?
         private var path: [String] = []
         private var buffer = ""
-        private var xhtml: (depth: Int, html: String)?
+        private var xhtml: (depth: Int, field: String, html: String)?
+        static let voidElements: Set<String> = ["area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"]
 
         func parser(_ parser: XMLParser, didStartElement name: String, namespaceURI: String?,
                     qualifiedName: String?, attributes: [String: String] = [:]) {
@@ -179,8 +180,8 @@ public enum FeedParser {
                 return
             }
             path.append(name)
-            if current != nil, name == "content", attributes["type"] == "xhtml", path.count >= 2, path[path.count - 2] == "entry" {
-                xhtml = (path.count, "")
+            if current != nil, name == "content" || name == "summary", attributes["type"] == "xhtml", path.count >= 2, path[path.count - 2] == "entry" {
+                xhtml = (path.count, name, "")
                 return
             }
             buffer = ""
@@ -209,12 +210,13 @@ public enum FeedParser {
             defer { path.removeLast() }
             if let x = xhtml {
                 if path.count > x.depth {
-                    xhtml!.html += "</\(qualifiedName ?? name)>"
+                    if !Self.voidElements.contains(name.lowercased()) { xhtml!.html += "</\(qualifiedName ?? name)>" }
                 } else {
                     // End of the content element: unwrap the outer div.
                     var html = x.html.trimmingCharacters(in: .whitespacesAndNewlines)
                     if let m = html.wholeMatch(of: /(?s)<div\b[^>]*>(.*)<\/div>/) { html = String(m.1) }
-                    current?.content = html.trimmingCharacters(in: .whitespacesAndNewlines)
+                    html = html.trimmingCharacters(in: .whitespacesAndNewlines)
+                    if x.field == "summary" { current?.summary = html } else { current?.content = html }
                     xhtml = nil
                 }
                 return

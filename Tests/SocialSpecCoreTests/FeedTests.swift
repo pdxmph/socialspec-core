@@ -119,4 +119,46 @@ import Testing
         #expect(try ids("null") == "https://j.test/1")
         #expect(try ids("{\"x\":1}") == "https://j.test/1")
     }
+
+    private func atom(_ entry: String) -> String {
+        "<?xml version=\"1.0\"?><feed xmlns=\"http://www.w3.org/2005/Atom\"><title>F</title>\(entry)</feed>"
+    }
+    private let xhtmlNS = "xmlns=\"http://www.w3.org/1999/xhtml\""
+
+    @Test func xhtmlVoidElementsHaveNoClosingTag() throws {
+        let xml = atom("<entry><id>e1</id><content type=\"xhtml\"><div \(xhtmlNS)><p>a<br/>b<img src=\"x.png\"/></p></div></content></entry>")
+        let feed = try #require(FeedParser.parse(xml, baseURL: URL(string: "https://x.test/atom")!))
+        let html = try #require(feed.items[0].contentHTML)
+        #expect(html.contains("a<br>b"))
+        #expect(!html.contains("</br>"))
+        #expect(!html.contains("</img>"))
+        #expect(html.contains("<img src=\"x.png\">"))
+    }
+
+    @Test func xhtmlSummaryIsUsed() throws {
+        let xml = atom("<entry><id>e1</id><summary type=\"xhtml\"><div \(xhtmlNS)><p>Short <b>take</b></p></div></summary></entry>")
+        let feed = try #require(FeedParser.parse(xml, baseURL: URL(string: "https://x.test/atom")!))
+        #expect(feed.items[0].summary == "Short take")
+        #expect(feed.items[0].contentHTML == "<p>Short <b>take</b></p>")
+    }
+
+    @Test func atomSummaryOnlyFallsBackForContentHTML() throws {
+        let xml = atom("<entry><id>e1</id><summary>Just a summary</summary></entry>")
+        let feed = try #require(FeedParser.parse(xml, baseURL: URL(string: "https://x.test/atom")!))
+        #expect(feed.items[0].contentHTML == "Just a summary")
+        #expect(feed.items[0].summary == "Just a summary")
+    }
+
+    @Test func whitespaceGuidFallsThroughToLink() throws {
+        let xml = "<rss version=\"2.0\"><channel><title>C</title><item><title>T</title><link>https://w.test/a</link><guid>   \n </guid></item></channel></rss>"
+        let feed = try #require(FeedParser.parse(xml, baseURL: URL(string: "https://w.test/feed")!))
+        #expect(feed.items[0].id == "https://w.test/a")
+    }
+
+    @Test func fallbackIdIsKnownSha256() throws {
+        let xml = "<rss version=\"2.0\"><channel><title>C</title><item><title>T</title><pubDate>2024-01-01</pubDate></item></channel></rss>"
+        let feed = try #require(FeedParser.parse(xml, baseURL: URL(string: "https://w.test/feed")!))
+        // printf 'T\n2024-01-01' | shasum -a 256
+        #expect(feed.items[0].id == "sha256:9b2168e0d17cc1a5c409cb9d22cc78bf9dee12e21780ea99698e9a6b9f93cd24")
+    }
 }
