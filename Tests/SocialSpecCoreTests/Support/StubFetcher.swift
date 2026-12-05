@@ -15,6 +15,8 @@ final class StubFetcher: Fetching, @unchecked Sendable {
     private let lock = NSLock()
     private var _requested: [URL] = []
     var requested: [URL] { lock.withLock { _requested } }
+    private var _requestedHeaders: [URL: [String: String]] = [:]
+    var requestedHeaders: [URL: [String: String]] { lock.withLock { _requestedHeaders } }
 
     private let networkFailure: Bool
 
@@ -24,8 +26,8 @@ final class StubFetcher: Fetching, @unchecked Sendable {
         self.networkFailure = networkFailure
     }
 
-    func get(_ url: URL) async -> FetchResult {
-        lock.withLock { _requested.append(url) }
+    func get(_ url: URL, headers: [String: String]) async -> FetchResult {
+        lock.withLock { _requested.append(url); _requestedHeaders[url] = headers }
         if let delay = routes[url.absoluteString]?.delay { try? await Task.sleep(for: delay) }
         guard let r = routes[url.absoluteString] else {
             if networkFailure { return FetchResult(status: 0, body: nil, finalURL: url, contentType: "") }

@@ -7,13 +7,19 @@ public struct FetchResult: Sendable {
     public let finalURL: URL
     /// Lowercased, without parameters: `text/html`, not `Text/HTML; charset=utf-8`.
     public let contentType: String
+    /// Response headers, with lowercased names: `etag`, `last-modified`.
+    public let headers: [String: String]
 
-    public init(status: Int, body: Data?, finalURL: URL, contentType: String) {
+    public init(status: Int, body: Data?, finalURL: URL, contentType: String, headers: [String: String] = [:]) {
         self.status = status
         self.body = body
         self.finalURL = finalURL
         self.contentType = contentType
+        self.headers = headers
     }
+
+    /// A conditional GET found nothing new (HTTP 304).
+    public var isNotModified: Bool { status == 304 }
 
     static func failed(_ url: URL) -> FetchResult {
         FetchResult(status: 0, body: nil, finalURL: url, contentType: "")
@@ -27,13 +33,19 @@ public struct FetchResult: Sendable {
 }
 
 public protocol Fetching: Sendable {
-    func get(_ url: URL) async -> FetchResult
+    /// `headers` are sent with the request; they cannot replace the fetcher's `User-Agent`.
+    func get(_ url: URL, headers: [String: String]) async -> FetchResult
+}
+
+public extension Fetching {
+    func get(_ url: URL) async -> FetchResult { await get(url, headers: [:]) }
 }
 
 /// Fetches with a whole-request deadline, a size cap and the app's User-Agent.
 public struct URLSessionFetcher: Fetching {
     let timeout: TimeInterval
     let maxBytes: Int
+    let userAgent: String
     let session: URLSession
 
     /// No cache in memory or on disk, so nothing fetched outlives the request.
@@ -41,23 +53,27 @@ public struct URLSessionFetcher: Fetching {
         let config = URLSessionConfiguration.ephemeral
         config.urlCache = nil
         config.requestCachePolicy = .reloadIgnoringLocalCacheData
-        config.httpAdditionalHeaders = ["User-Agent": SocialSpecCore.userAgent]
         return URLSession(configuration: config)
     }()
 
-    public init(timeout: TimeInterval = 10, maxBytes: Int = 2_000_000, session: URLSession = URLSessionFetcher.defaultSession) {
+    public init(timeout: TimeInterval = 10, maxBytes: Int = 2_000_000,
+                userAgent: String = SocialSpecCore.userAgent, session: URLSession = URLSessionFetcher.defaultSession) {
         self.timeout = timeout
         self.maxBytes = maxBytes
+        self.userAgent = userAgent
         self.session = session
     }
 
-    public func get(_ url: URL) async -> FetchResult {
-        await Deadline.run(.seconds(timeout)) { await fetch(url) } ?? .failed(url)
+    public func get(_ url: URL, headers: [String: String]) async -> FetchResult {
+        await Deadline.run(.seconds(timeout)) { await fetch(url, headers: headers) } ?? .failed(url)
     }
 
-    private func fetch(_ url: URL) async -> FetchResult {
+    private func fetch(_ url: URL, headers: [String: String]) async -> FetchResult {
         var request = URLRequest(url: url, timeoutInterval: timeout)
-        request.setValue(SocialSpecCore.userAgent, forHTTPHeaderField: "User-Agent")
+        for (name, value) in headers where name.lowercased() != "user-agent" {
+            request.setValue(value, forHTTPHeaderField: name)
+        }
+        request.setValue(userAgent, forHTTPHeaderField: "User-Agent")
         do {
             let (bytes, response) = try await session.bytes(for: request)
             guard let http = response as? HTTPURLResponse else { return .failed(url) }
@@ -70,7 +86,12 @@ public struct URLSessionFetcher: Fetching {
             }
             let type = (http.value(forHTTPHeaderField: "Content-Type") ?? "")
                 .split(separator: ";").first.map { $0.trimmingCharacters(in: .whitespaces).lowercased() } ?? ""
-            return FetchResult(status: http.statusCode, body: data, finalURL: http.url ?? url, contentType: type)
+            var responseHeaders: [String: String] = [:]
+            for (key, value) in http.allHeaderFields {
+                if let key = key as? String, let value = value as? String { responseHeaders[key.lowercased()] = value }
+            }
+            return FetchResult(status: http.statusCode, body: data, finalURL: http.url ?? url,
+                               contentType: type, headers: responseHeaders)
         } catch {
             return .failed(url)
         }

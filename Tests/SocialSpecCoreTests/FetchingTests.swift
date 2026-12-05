@@ -53,4 +53,32 @@ import Testing
         let r = await fetcher.get(URL(string: "https://l1.test/x")!)
         #expect(r.text == "café")
     }
+
+    @Test func sendsCustomHeaders() async {
+        StubURLProtocol.set("https://hdr.test/x", .response(status: 200, headers: [:], body: Data("ok".utf8)))
+        _ = await fetcher.get(URL(string: "https://hdr.test/x")!, headers: ["Accept": "text/markdown"])
+        #expect(StubURLProtocol.headers(for: "https://hdr.test/x")?["Accept"] == "text/markdown")
+    }
+
+    @Test func userAgentOverridesSessionDefault() async {
+        StubURLProtocol.set("https://ua2.test/x", .response(status: 200, headers: [:], body: Data("ok".utf8)))
+        let ua = "SocialReader/1.0 (+https://socialspec.org)"
+        let f = URLSessionFetcher(userAgent: ua, session: StubURLProtocol.session())
+        _ = await f.get(URL(string: "https://ua2.test/x")!)
+        #expect(StubURLProtocol.headers(for: "https://ua2.test/x")?["User-Agent"] == ua)
+    }
+
+    @Test func returnsLowercasedHeaders() async {
+        StubURLProtocol.set("https://etag.test/x", .response(status: 200, headers: ["ETag": "\"abc\""], body: Data("ok".utf8)))
+        let r = await fetcher.get(URL(string: "https://etag.test/x")!)
+        #expect(r.headers["etag"] == "\"abc\"")
+    }
+
+    @Test func notModifiedIsNotFailure() async {
+        StubURLProtocol.set("https://nm.test/x", .response(status: 304, headers: [:], body: Data()))
+        let r = await fetcher.get(URL(string: "https://nm.test/x")!, headers: ["If-None-Match": "\"abc\""])
+        #expect(r.status == 304)
+        #expect(r.isNotModified)
+        #expect(r.body?.isEmpty ?? true)
+    }
 }
