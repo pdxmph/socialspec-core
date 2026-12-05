@@ -3,6 +3,8 @@ import CryptoKit
 
 public struct FeedItem: Sendable, Identifiable {
     /// Stable across parses of the same feed text: the feed's own id, else the item's URL, else a hash of title and date.
+    /// Scoped to its feed: key caches by (feed URL, id), not by id alone. Uniqueness within one feed is not guaranteed
+    /// (a feed may repeat an id), so dedupe before using items as SwiftUI `ForEach` identities.
     public let id: String
     /// Nil when the feed gave none, or when it was only the opening words of the summary (microblog posts).
     public let title: String?
@@ -142,10 +144,17 @@ public enum FeedParser {
         let raw = d.entries.map { e in
             Raw(title: e.title, url: d.isAtom ? pickAtomLink(e.links) : (e.link ?? e.guid), date: e.published ?? e.updated ?? e.dcDate,
                 summaryHTML: e.summary ?? e.content,
-                id: e.guid, contentHTML: e.content ?? e.summary)
+                id: e.guid, contentHTML: contentHTML(e))
         }
         let home = d.isAtom ? pickAtomLink(d.feedLinks) : d.channelLink
         return finish(raw, title: d.feedTitle, home: home, baseURL: baseURL, maxItems: maxItems)
+    }
+
+    /// The item's full HTML. Atom text content (type "text", or no type) is escaped into paragraphs; html and xhtml pass through.
+    private static func contentHTML(_ e: XMLFeedDelegate.Entry) -> String? {
+        if let c = e.content { return e.contentIsText ? paragraphs(c) : c }
+        if let s = e.summary { return e.summaryIsText ? paragraphs(s) : s }
+        return nil
     }
 
     private static func pickAtomLink(_ links: [(rel: String?, href: String)]) -> String? {
@@ -155,6 +164,7 @@ public enum FeedParser {
     private final class XMLFeedDelegate: NSObject, XMLParserDelegate {
         struct Entry {
             var title, link, guid, published, updated, dcDate, summary, content: String?
+            var summaryIsText = false, contentIsText = false
             var links: [(rel: String?, href: String)] = []
         }
         var isAtom = false
@@ -166,7 +176,11 @@ public enum FeedParser {
         private var current: Entry?
         private var path: [String] = []
         private var buffer = ""
-        private var xhtml: (depth: Int, field: String, html: String)?
+        private var xhtml: (depth: Int, field: String, html: String, wrapper: Int)?  // wrapper: 0 none yet, 1 open, 2 closed
+        private var pendingType: String?
+        static let atomNamespace = "http://www.w3.org/2005/Atom"
+        static let contentNamespace = "http://purl.org/rss/1.0/modules/content/"
+        static let rss1Namespace = "http://purl.org/rss/1.0/"
         static let voidElements: Set<String> = ["area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"]
 
         func parser(_ parser: XMLParser, didStartElement name: String, namespaceURI: String?,
@@ -174,15 +188,24 @@ public enum FeedParser {
             if path.isEmpty, name == "feed" { isAtom = true }
             if xhtml != nil {
                 path.append(name)
+                // The wrapping div, when it is the first thing in the content: skipped, with its end tag.
+                if path.count == xhtml!.depth + 1, xhtml!.wrapper == 0, name == "div",
+                   xhtml!.html.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    xhtml!.wrapper = 1
+                    return
+                }
                 let attrs = attributes.sorted { $0.key < $1.key }
                     .map { " \($0.key)=\"\(Self.escape($0.value))\"" }.joined()
-                xhtml!.html += "<\(qualifiedName ?? name)\(attrs)>"
+                xhtml!.html += "<\(name)\(attrs)>"
                 return
             }
             path.append(name)
             if current != nil, name == "content" || name == "summary", attributes["type"] == "xhtml", path.count >= 2, path[path.count - 2] == "entry" {
-                xhtml = (path.count, name, "")
+                xhtml = (path.count, name, "", 0)
                 return
+            }
+            if current != nil, name == "content" || name == "summary", path.count >= 2, path[path.count - 2] == "entry" {
+                pendingType = attributes["type"]
             }
             buffer = ""
             if name == "item" || name == "entry" { current = Entry() }
@@ -190,6 +213,14 @@ public enum FeedParser {
                 let link = (rel: attributes["rel"], href: href)
                 if current != nil { current!.links.append(link) } else if path.count == 2 { feedLinks.append(link) }
             }
+        }
+
+        /// Sets `field` unless `value` is blank and the field already holds something. Returns whether it was set.
+        @discardableResult
+        static func fill(_ field: inout String?, _ value: String) -> Bool {
+            if value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, field != nil { return false }
+            field = value
+            return true
         }
 
         static func escape(_ s: String) -> String {
@@ -210,12 +241,11 @@ public enum FeedParser {
             defer { path.removeLast() }
             if let x = xhtml {
                 if path.count > x.depth {
-                    if !Self.voidElements.contains(name.lowercased()) { xhtml!.html += "</\(qualifiedName ?? name)>" }
+                    let isWrapper = x.wrapper == 1 && path.count == x.depth + 1 && name == "div"
+                    if isWrapper { xhtml!.wrapper = 2 }
+                    if !isWrapper, !Self.voidElements.contains(name.lowercased()) { xhtml!.html += "</\(name)>" }
                 } else {
-                    // End of the content element: unwrap the outer div.
-                    var html = x.html.trimmingCharacters(in: .whitespacesAndNewlines)
-                    if let m = html.wholeMatch(of: /(?s)<div\b[^>]*>(.*)<\/div>/) { html = String(m.1) }
-                    html = html.trimmingCharacters(in: .whitespacesAndNewlines)
+                    let html = x.html.trimmingCharacters(in: .whitespacesAndNewlines)
                     if x.field == "summary" { current?.summary = html } else { current?.content = html }
                     xhtml = nil
                 }
@@ -229,15 +259,22 @@ public enum FeedParser {
             if current != nil {
                 // Only direct children of the item or entry.
                 guard path.count >= 2, ["item", "entry"].contains(path[path.count - 2]) else { return }
-                switch (name, namespaceURI ?? "") {
-                case ("title", _): current!.title = text
-                case ("link", _) where !isAtom: current!.link = text
-                case ("guid", _), ("id", _): current!.guid = text
-                case ("pubDate", _), ("published", _): current!.published = text
-                case ("updated", _): current!.updated = text
-                case ("date", _): current!.dcDate = text
-                case ("description", _), ("summary", _): current!.summary = text
-                case ("encoded", _), ("content", _): current!.content = text
+                let ns = namespaceURI ?? ""
+                // Feed vocabulary only: no namespace, Atom, or RSS 1.0. Media RSS, iTunes and other modules reuse these local names.
+                let native = ns.isEmpty || ns == Self.atomNamespace || ns == Self.rss1Namespace
+                let isText = isAtom && (pendingType == nil || pendingType == "text" || pendingType == "text/plain")
+                switch name {
+                case "title" where native: current!.title = text
+                case "link" where native && !isAtom: current!.link = text
+                case "guid" where native: Self.fill(&current!.guid, text)
+                case "id" where native && isAtom: Self.fill(&current!.guid, text)
+                case "pubDate" where native, "published" where native: current!.published = text
+                case "updated" where native: current!.updated = text
+                case "date": current!.dcDate = text
+                case "description" where native, "summary" where native:
+                    if Self.fill(&current!.summary, text) { current!.summaryIsText = isText }
+                case "encoded" where ns == Self.contentNamespace, "content" where native:
+                    if Self.fill(&current!.content, text) { current!.contentIsText = name == "content" && isText }
                 default: break
                 }
                 return

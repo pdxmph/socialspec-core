@@ -145,7 +145,7 @@ import Testing
     @Test func atomSummaryOnlyFallsBackForContentHTML() throws {
         let xml = atom("<entry><id>e1</id><summary>Just a summary</summary></entry>")
         let feed = try #require(FeedParser.parse(xml, baseURL: URL(string: "https://x.test/atom")!))
-        #expect(feed.items[0].contentHTML == "Just a summary")
+        #expect(feed.items[0].contentHTML == "<p>Just a summary</p>")
         #expect(feed.items[0].summary == "Just a summary")
     }
 
