@@ -3,9 +3,15 @@ import Testing
 @testable import SocialSpecCore
 
 @Suite struct RecentLookupsTests {
+    /// Fresh defaults kept in the temp folder. The suite name is a full path on purpose: a plain random name
+    /// leaves a file in ~/Library/Preferences on every run, and enough of them jam macOS's preferences service.
+    private func temporaryDefaults() -> UserDefaults {
+        let file = FileManager.default.temporaryDirectory.appending(path: "test.recents-\(UUID().uuidString)")
+        return UserDefaults(suiteName: file.path)!
+    }
+
     private func store() -> RecentLookupStore {
-        let suite = "test.recents.\(UUID().uuidString)"
-        return RecentLookupStore(defaults: UserDefaults(suiteName: suite)!)
+        RecentLookupStore(defaults: temporaryDefaults())
     }
 
     private func at(_ seconds: TimeInterval) -> Date { Date(timeIntervalSince1970: seconds) }
@@ -56,7 +62,7 @@ import Testing
     }
 
     @Test func survivesUnreadableData() {
-        let defaults = UserDefaults(suiteName: "test.recents.\(UUID().uuidString)")!
+        let defaults = temporaryDefaults()
         defaults.set(Data("not json".utf8), forKey: RecentLookupStore.key)
         let s = RecentLookupStore(defaults: defaults)
         #expect(s.all().isEmpty)
@@ -65,7 +71,7 @@ import Testing
     }
 
     @Test func aSecondStoreOnTheSameDefaultsSeesTheWrites() {
-        let defaults = UserDefaults(suiteName: "test.recents.\(UUID().uuidString)")!
+        let defaults = temporaryDefaults()
         RecentLookupStore(defaults: defaults).record(handle: "a@one.social", name: "A", at: at(1))
         #expect(RecentLookupStore(defaults: defaults).all().map(\.handle) == ["a@one.social"])
     }
